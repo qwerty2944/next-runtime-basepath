@@ -1,0 +1,14 @@
+{
+  "name": "fixture-pages-router",
+  "private": true,
+  "scripts": {
+    "build": "next build && next-runtime-basepath",
+    "build:webpack": "next build --webpack && next-runtime-basepath"
+  },
+  "dependencies": {
+    "next": "^16.5.1",
+    "next-runtime-basepath": "workspace:*",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  }
+}
