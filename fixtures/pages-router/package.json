@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "build": "next build && next-runtime-basepath",
-    "build:webpack": "next build --webpack && next-runtime-basepath"
+    "build:webpack": "next build --webpack && next-runtime-basepath",
+    "build:turbopack": "next build --turbopack && next-runtime-basepath"
   },
   "dependencies": {
     "next": "^16.5.1",
