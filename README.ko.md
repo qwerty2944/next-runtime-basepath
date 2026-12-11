@@ -162,7 +162,7 @@ livenessProbe:
 | 번들러 | 터보팩, 웹팩 |
 | 라우터 | App Router, Pages Router(i18n 포함) |
 | 서버 | `output: "standalone"`(ESM · CommonJS `server.js`), `next start` |
-| Node.js | 22.15 이상(`module.registerHooks`) |
+| Node.js | 24 이상 |
 
 이 방식은 공개 API 가 아니라 Next 의 빌드 산출물 구조에 기대고 있습니다. Next 새 버전에서 깨질 수 있고, canary 잡은 그걸 일찍 알아채려고 둔 것입니다. 운영에 쓴다면 Next 버전을 고정하고, 빌드한 이미지에 자체 스모크 테스트를 돌리세요.
 

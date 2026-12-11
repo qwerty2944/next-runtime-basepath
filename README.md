@@ -175,7 +175,7 @@ It only acts inside the build directory, and only in a process that is a product
 | Bundler | Turbopack, webpack |
 | Router | App Router, Pages Router (with i18n) |
 | Server | `output: "standalone"` with ESM and CommonJS `server.js`, `next start` |
-| Node.js | 22.15 or newer (`module.registerHooks`) |
+| Node.js | 24 or newer |
 
 The test suite builds two fixture apps once and starts each under four base paths (root, shorter than the placeholder, same length, longer and nested). It checks every route, every file under `.next/static`, RSC payloads, redirects, `next/image`, the data routes, and drives a headless browser through hydration and client navigation.
 

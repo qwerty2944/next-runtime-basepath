@@ -79,7 +79,7 @@ function activate(context: Context): void {
   const quiet = Boolean(env.NEXT_RUNTIME_BASEPATH_QUIET);
 
   if (typeof nodeModule.registerHooks !== "function") {
-    fail(`Node.js ${process.versions.node} has no module.registerHooks. Node.js 22.15 or newer is required.`);
+    fail(`Node.js ${process.versions.node} has no module.registerHooks. Node.js 24 or newer is required.`);
   }
 
   const basePath = normalizeBasePath(env.BASE_PATH);

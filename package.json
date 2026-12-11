@@ -15,7 +15,7 @@
     "reverse-proxy"
   ],
   "engines": {
-    "node": ">=22.15.0"
+    "node": ">=24"
   },
   "bin": {
     "next-runtime-basepath": "./dist/cli.mjs"
@@ -61,7 +61,7 @@
     "next": ">=15.0.0"
   },
   "devDependencies": {
-    "@types/node": "^22.15.0",
+    "@types/node": "^24.0.0",
     "playwright": "^1.66.0",
     "tsdown": "^0.23.10",
     "typescript": "^5.9.0",
