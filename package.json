@@ -18,7 +18,7 @@
     "node": ">=24"
   },
   "bin": {
-    "next-runtime-basepath": "./dist/cli.mjs"
+    "next-runtime-basepath": "dist/cli.mjs"
   },
   "exports": {
     ".": {
