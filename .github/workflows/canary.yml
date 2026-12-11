@@ -1,0 +1,23 @@
+name: Next.js canary
+on:
+  schedule: [{ cron: "0 3 * * 1" }]
+  workflow_dispatch:
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        bundler: [turbopack, webpack]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/use-next.mjs canary
+      - run: pnpm exec playwright install --with-deps chromium-headless-shell
+      - run: pnpm test:integration
+        env:
+          FIXTURE_BUILD_SCRIPT: build:${{ matrix.bundler }}

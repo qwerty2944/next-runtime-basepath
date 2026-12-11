@@ -1,0 +1,38 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.15", 22, 24, 26]
+        next: ["15", "16"]
+        bundler: [turbopack, webpack]
+    name: next ${{ matrix.next }} / ${{ matrix.bundler }} / node ${{ matrix.node }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ matrix.node }}", cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/use-next.mjs ${{ matrix.next }}
+      - run: pnpm exec playwright install --with-deps chromium-headless-shell
+      - run: pnpm test:integration
+        env:
+          FIXTURE_BUILD_SCRIPT: build:${{ matrix.bundler }}
