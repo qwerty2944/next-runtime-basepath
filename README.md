@@ -83,6 +83,43 @@ const appPath = stripBasePath(window.location.pathname); // "/dashboard/settings
 
 `process.env.NEXT_PUBLIC_BASE_PATH` is defined for you as well. Treat it as an opaque prefix: `${process.env.NEXT_PUBLIC_BASE_PATH}/x` is fine, `.length` or `=== ""` is not (see [Limitations](#limitations)).
 
+### Lint rule
+
+An ESLint plugin finds the URLs you would have to wrap and fixes them with `--fix`. It works with a build-time `basePath` too.
+
+```js
+// eslint.config.mjs
+import basePath from "next-runtime-basepath/eslint";
+
+export default [
+  basePath.configs.recommended,
+  // Tests often assert raw paths: turn the rule off there.
+  { files: ["**/*.test.*"], rules: { "next-runtime-basepath/require-base-path": "off" } },
+];
+```
+
+It reports a string or template literal starting with `/` (not `//`) in these places:
+
+- `fetch()`, `new Request()`, `new EventSource()`, `navigator.sendBeacon()`
+- `location.href = …`, `location = …`, `location.assign()` / `replace()`, `window.open()`, `history.pushState()` / `replaceState()`
+- `new URL("/x", request.url)`, with `req.nextUrl` or `location.origin` as the base. Any other base is taken to be another host.
+- a `Location` header: `{ headers: { Location: … } }`, `headers.set("Location", …)`
+- `href`, `src`, `action`, `formAction`, `poster`, `data` on plain HTML elements (`<a>`, `<img>`, `<form>`). Components such as `<Link>` and `<Image>` are skipped. `srcSet` is reported without a fix.
+
+The fix wraps the string in `withBasePath(...)` and adds the import. If the file already has a `withBasePath` of its own, that one is used.
+
+| Option | Meaning |
+|---|---|
+| `ignore` | Paths that are not part of the app, e.g. another service on the same host: `["/oauth2"]`. |
+| `helper` | The function to wrap with. Default `withBasePath`. |
+| `importSource` | Where to import it from when the file has no binding for it. Default `next-runtime-basepath`. |
+
+```js
+{ rules: { "next-runtime-basepath/require-base-path": ["error", { ignore: ["/oauth2"], helper: "withBasePath", importSource: "@/lib/base-path" }] } }
+```
+
+It reads string literals only. A URL built in a variable or passed in from elsewhere is not followed.
+
 ## Why not rebuild, or `sed`?
 
 | | Build per path | `sed` over `.next` at startup | next-runtime-basepath |

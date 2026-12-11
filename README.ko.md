@@ -80,6 +80,39 @@ const appPath = stripBasePath(window.location.pathname); // "/dashboard/settings
 
 `process.env.NEXT_PUBLIC_BASE_PATH` 도 정의됩니다. 접두 문자열로만 쓰세요. `${process.env.NEXT_PUBLIC_BASE_PATH}/x` 는 괜찮고, `.length` 나 `=== ""` 는 안 됩니다(아래 한계 참고).
 
+### 검사 규칙
+
+ESLint 플러그인이 감싸야 할 URL 을 찾아 주고, `--fix` 로 고쳐 줍니다. 빌드 시점 `basePath` 를 쓰는 프로젝트에도 쓸 수 있습니다.
+
+```js
+// eslint.config.mjs
+import basePath from "next-runtime-basepath/eslint";
+
+export default [
+  basePath.configs.recommended,
+  // 테스트는 경로를 그대로 비교하는 일이 많아서 끕니다.
+  { files: ["**/*.test.*"], rules: { "next-runtime-basepath/require-base-path": "off" } },
+];
+```
+
+`/` 로 시작하는(`//` 제외) 문자열 · 템플릿 리터럴을 아래 자리에서 찾습니다.
+
+- `fetch()`, `new Request()`, `new EventSource()`, `navigator.sendBeacon()`
+- `location.href = …`, `location = …`, `location.assign()` · `replace()`, `window.open()`, `history.pushState()` · `replaceState()`
+- `new URL("/x", request.url)`. 기준이 `req.nextUrl` · `location.origin` 일 때만 잡고, 다른 기준은 다른 호스트로 봅니다.
+- `Location` 헤더: `{ headers: { Location: … } }`, `headers.set("Location", …)`
+- 일반 HTML 요소(`<a>`, `<img>`, `<form>`)의 `href`, `src`, `action`, `formAction`, `poster`, `data`. `<Link>` · `<Image>` 같은 컴포넌트는 건너뜁니다. `srcSet` 은 알리기만 하고 고치지 않습니다.
+
+고칠 때는 문자열을 `withBasePath(...)` 로 감싸고 import 를 넣습니다. 파일에 이미 `withBasePath` 가 있으면 그것을 씁니다.
+
+| 옵션 | 뜻 |
+|---|---|
+| `ignore` | 앱 경로가 아닌 것. 예: 같은 호스트의 다른 서비스 `["/oauth2"]` |
+| `helper` | 감쌀 함수 이름. 기본 `withBasePath` |
+| `importSource` | 파일에 함수가 없을 때 가져올 곳. 기본 `next-runtime-basepath` |
+
+문자열 리터럴만 봅니다. 변수에 담아 조립하거나 다른 곳에서 받아 온 URL 은 따라가지 않습니다.
+
 ## 다시 빌드하거나 `sed` 를 쓰는 방식과 비교
 
 | | 경로마다 빌드 | 기동할 때 `.next` 에 `sed` | next-runtime-basepath |
