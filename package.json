@@ -1,6 +1,6 @@
 {
   "name": "next-runtime-basepath",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Build your Next.js app once, serve it under any base path. Runtime basePath for standalone and next start, without touching files on disk.",
   "license": "MIT",
   "type": "module",
