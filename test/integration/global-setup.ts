@@ -11,6 +11,9 @@ export default function setup(): void {
   const script = process.env.FIXTURE_BUILD_SCRIPT ?? "build";
   if (!process.env.SKIP_BUILD) {
     execFileSync("pnpm", ["build"], { cwd: repoRoot, stdio: "inherit" });
+    // The fixtures use the package's bin. On a fresh checkout dist/ did not exist when the
+    // workspace was installed, so the bin was not linked; link it now.
+    execFileSync("pnpm", ["install", "--prefer-offline", "--no-frozen-lockfile"], { cwd: repoRoot, stdio: "inherit" });
     for (const fixture of FIXTURES) {
       fs.rmSync(path.join(fixtureDir(fixture), ".next"), { recursive: true, force: true });
       execFileSync("pnpm", ["run", script], { cwd: fixtureDir(fixture), stdio: "inherit", env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" } });

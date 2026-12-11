@@ -19,6 +19,8 @@ for (const fixture of fs.readdirSync(path.join(root, "fixtures"))) {
   if (!fs.existsSync(manifestPath)) continue;
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   manifest.dependencies.next = version;
+  // Next 15 builds with webpack by default and has no --webpack flag.
+  manifest.scripts["build:webpack"] = `next build${major < 16 ? "" : " --webpack"} && next-runtime-basepath`;
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
   const proxy = path.join(dir, "proxy.js");
