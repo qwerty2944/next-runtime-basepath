@@ -111,8 +111,8 @@ async function start(args: string[]): Promise<void> {
 }
 
 const [command, ...rest] = process.argv.slice(2);
-if (command === "start") await start(rest);
-else if (command === undefined || command === "prepare" || command.startsWith("--")) prepare(command?.startsWith("--") ? [command, ...rest] : rest);
-else if (command === "--help" || command === "-h" || command === "help") {
+if (command === "--help" || command === "-h" || command === "help") {
   console.log(`Usage:\n  ${NAME} [prepare] [--dir <app>] [--dist <distDir>]\n  ${NAME} start [dir] [next start options]`);
-} else fail(`unknown command "${command}". Try "${NAME} --help".`);
+} else if (command === "start") await start(rest);
+else if (command === undefined || command === "prepare" || command.startsWith("--")) prepare(command?.startsWith("--") ? [command, ...rest] : rest);
+else fail(`unknown command "${command}". Try "${NAME} --help".`);
