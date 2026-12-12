@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - ESLint plugin `next-runtime-basepath/eslint` with the `require-base-path` rule: finds root-relative URLs that Next does not prefix (`fetch`, `<a href>`, `<img src>`, `location.href`, `Location` headers, ...) and wraps them in `withBasePath(...)` with `--fix`.
 
