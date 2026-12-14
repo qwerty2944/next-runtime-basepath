@@ -64,6 +64,8 @@ BASE_PATH=/dashboard node --import ./basepath-register.mjs server.js
 
 루트 배포는 `BASE_PATH` 를 비우거나 `/` 로 둡니다. 개발할 때는 `BASE_PATH=/dashboard next dev` 가 평소대로 동작합니다.
 
+확장자 없이 `server` 로 띄워도 되고, `server.js` 를 불러오는 래퍼 스크립트(`require("./server.js")`, `import("./server.js")`)로 띄워도 됩니다. 훅은 `server.js` 가 로드되는 순간 붙습니다.
+
 [`examples/docker`](examples/docker) 는 이미지 하나를 nginx 뒤 세 경로에 `docker compose up` 으로 띄웁니다.
 
 ## 직접 쓴 URL
@@ -177,6 +179,7 @@ livenessProbe:
 - **`cacheComponents` / Partial Prerendering**: postponed 상태가 길이 접두 + 압축 형식입니다.
 - **`experimental.sri`**: 무결성 해시가 자리표시자 빌드 기준입니다.
 - **`output: "export"`**: 치환할 서버가 없습니다.
+- **훅이 알아보지 못한 standalone 서버**: 예를 들어 래퍼가 이름을 바꾼 `server.js` 사본을 불러올 때. 이름은 `server.js` 그대로 두세요.
 - **허용 문자 밖의 `BASE_PATH`**.
 
 알아 둘 것:

@@ -13,6 +13,11 @@
  * Nothing is written to disk, so it works on a read-only root filesystem, and Next's own
  * `server.js` stays the entry point.
  *
+ * The standalone server is recognized as the entry point (`server.js`, or `server`, which Node
+ * resolves to it) or, when a wrapper script is the entry point, at the moment the wrapper loads
+ * `server.js`. If that server publishes a config that still contains the placeholder without the
+ * hook having engaged, the process exits with a message instead of serving under the placeholder.
+ *
  * Outside a production Next server (during `next build`, `next dev`, or any other process that
  * inherits `NODE_OPTIONS`) the file does nothing.
  */
@@ -22,10 +27,12 @@ import { fileURLToPath } from "node:url";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { rewriteFlight, rewriteHtml } from "./internal/flight.ts";
 import { createStaticAssets, type StaticAssets } from "./internal/static-assets.ts";
-import { createResolver, hasToken, isValidBasePath, normalizeBasePath } from "./internal/token.ts";
+import { createResolver, hasToken, isValidBasePath, normalizeBasePath, type Resolver } from "./internal/token.ts";
 import { createUnprefixedMatcher } from "./internal/unprefixed.ts";
 
 const LOG = "[next-runtime-basepath]";
+/** Written by Next into every standalone `server.js`, which publishes its config under this name. */
+const STANDALONE_MARKER = "__NEXT_PRIVATE_STANDALONE_CONFIG";
 const require = createRequire(import.meta.url);
 // The CommonJS `fs` object is the one Next's compiled code reads its properties from.
 const fs = require("node:fs") as typeof import("node:fs");
@@ -37,6 +44,11 @@ interface Context {
   /** Real path of the standalone `server.js`, when that is the entry point. */
   entry?: string;
   distDir: string;
+  /**
+   * Recognized only when a wrapper loaded `server.js`. Setups that worked without the hook (no
+   * placeholder in the build) are then left alone with a warning instead of being refused.
+   */
+  deferred?: boolean;
 }
 
 function fail(message: string): never {
@@ -44,8 +56,33 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-/** Decides whether this process is a production Next server, and where its build output is. */
-function detect(): Context | undefined {
+/** The file Node runs for `argv[1]`: `server` → `server.js`, a symlink → its target. */
+function resolveEntry(argvEntry: string): string | undefined {
+  try {
+    const real = fs.realpathSync(argvEntry);
+    if (fs.statSync(real).isFile()) return real;
+  } catch {
+    // Not a file as written; resolve it like Node resolves the main module.
+  }
+  try {
+    return fs.realpathSync(require.resolve(path.resolve(argvEntry)));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The context for a standalone `server.js`, recognized by the marker Next writes into it. */
+function standaloneContext(entry: string, source: string, deferred: boolean): Context | undefined {
+  if (!source.includes(STANDALONE_MARKER)) return undefined;
+  const distDir = process.env.NEXT_RUNTIME_BASEPATH_DIST_DIR || /"distDir":\s*"([^"]+)"/.exec(source)?.[1] || ".next";
+  return { mode: "standalone", appDir: path.dirname(entry), entry, distDir, deferred };
+}
+
+/**
+ * Decides whether this process is a production Next server, and where its build output is.
+ * `"watch"`: not recognizable yet; a wrapper may still load the standalone `server.js`.
+ */
+function detect(): Context | "watch" | undefined {
   const env = process.env;
   if (env.NEXT_RUNTIME_BASEPATH === "off") return undefined;
   // Build and dev workers inherit NODE_OPTIONS; they must see the build output untouched.
@@ -59,25 +96,83 @@ function detect(): Context | undefined {
   }
 
   const argvEntry = process.argv[1];
-  if (!argvEntry) return undefined;
-  let entry: string;
+  if (!argvEntry) return "watch";
+  const entry = resolveEntry(argvEntry);
+  if (!entry || path.basename(entry) !== "server.js") return "watch";
   let source: string;
   try {
-    entry = fs.realpathSync(argvEntry);
-    if (path.basename(entry) !== "server.js") return undefined;
     source = fs.readFileSync(entry, "utf8");
   } catch {
-    return undefined;
+    return "watch";
   }
-  // The marker Next writes into every standalone server.js.
-  if (!source.includes("__NEXT_PRIVATE_STANDALONE_CONFIG")) return undefined;
-  const distDir = env.NEXT_RUNTIME_BASEPATH_DIST_DIR || /"distDir":\s*"([^"]+)"/.exec(source)?.[1] || ".next";
-  return { mode: "standalone", appDir: path.dirname(entry), entry, distDir };
+  return standaloneContext(entry, source, false) ?? "watch";
 }
 
-function activate(context: Context): void {
+/**
+ * For a process whose entry point is not the standalone server: activates when a module named
+ * `server.js` (or the entry point itself) turns out to be one, before its code runs.
+ */
+function watch(): void {
+  if (typeof nodeModule.registerHooks !== "function") return;
+  const argvEntry = process.argv[1] ? resolveEntry(process.argv[1]) : undefined;
+  let settled = false;
+
+  nodeModule.registerHooks({
+    load(url, loadContext, nextLoad) {
+      const result = nextLoad(url, loadContext);
+      if (settled || !url.startsWith("file:")) return result;
+
+      // A standalone server.js ran without the hook engaging and now loads Next with the
+      // placeholder as its base path. Serving that would answer under the placeholder only.
+      if (hasToken(process.env[STANDALONE_MARKER] ?? "")) {
+        settled = true;
+        fail(
+          `the standalone server was started, but this hook did not recognize it, so its base path is still the placeholder. Start it as "node --import ./basepath-register.mjs server.js", or keep the name server.js when a wrapper script loads it. Entry point: ${process.argv[1] ?? "(none)"}.`,
+        );
+      }
+
+      let file: string;
+      try {
+        file = fs.realpathSync(fileURLToPath(url.split("?")[0] as string));
+      } catch {
+        return result;
+      }
+      if (path.basename(file) !== "server.js" && file !== argvEntry) return result;
+      let source: string;
+      try {
+        // CommonJS imported from ESM may come back without a source; Node reads it later.
+        source = result.source == null ? fs.readFileSync(file, "utf8") : typeof result.source === "string" ? result.source : Buffer.from(result.source as Uint8Array).toString("utf8");
+      } catch {
+        return result;
+      }
+      const context = standaloneContext(file, source, true);
+      if (!context) return result;
+      settled = true;
+      const resolve = activate(context);
+      // The hooks registered by activate() apply from the next module on; this one is already loading.
+      return resolve && result.source != null && hasToken(source) ? { ...result, source: resolve(source) } : result;
+    },
+  });
+}
+
+/** Installs the hook for the given app. Returns the resolver, or `undefined` when there is nothing to do. */
+function activate(context: Context): Resolver | undefined {
   const env = process.env;
   const quiet = Boolean(env.NEXT_RUNTIME_BASEPATH_QUIET);
+
+  if (context.deferred) {
+    // Found through a wrapper: a build without the placeholder worked before and keeps working.
+    let placeholderBuild = false;
+    try {
+      placeholderBuild = hasToken(fs.readFileSync(path.join(context.appDir, context.distDir, "required-server-files.json"), "utf8"));
+    } catch {
+      // No build output where expected; leave the process alone.
+    }
+    if (!placeholderBuild) {
+      if (!quiet) console.warn(`${LOG} ${context.entry} has no base path placeholder build in ${path.join(context.appDir, context.distDir)}; nothing to do.`);
+      return undefined;
+    }
+  }
 
   if (typeof nodeModule.registerHooks !== "function") {
     fail(`Node.js ${process.versions.node} has no module.registerHooks. Node.js 24 or newer is required.`);
@@ -101,7 +196,7 @@ function activate(context: Context): void {
   if (!hasToken(serverFiles)) {
     if (basePath === "") {
       if (!quiet) console.warn(`${LOG} the build in ${distRoot} has no base path placeholder; nothing to do.`);
-      return;
+      return undefined;
     }
     // The worst outcome is a server that starts without any prefix and 404s every asset.
     fail(`BASE_PATH is "${basePath}", but the build in ${distRoot} was not made with the placeholder. Wrap your Next config with withRuntimeBasePath() and build again.`);
@@ -292,7 +387,9 @@ function activate(context: Context): void {
   if (!quiet) {
     console.log(`${LOG} base path ${basePath === "" ? "(root)" : `"${basePath}"`}, ${assets.size} client assets rewritten in memory, ready in ${Date.now() - startedAt}ms`);
   }
+  return resolve;
 }
 
 const context = detect();
-if (context) activate(context);
+if (context === "watch") watch();
+else if (context) activate(context);

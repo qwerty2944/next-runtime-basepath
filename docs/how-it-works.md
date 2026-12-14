@@ -38,7 +38,9 @@ Prerendered HTML contains the same stream, cut into chunks and embedded as `self
 
 ## Staying out of the way
 
-The hook is a preload, and preloads leak: `NODE_OPTIONS` reaches `next build`, its workers, package managers and every child process. It activates only when the process was started on a standalone `server.js` (recognized by a marker Next writes into that file) or through `next-runtime-basepath start`, and never in a Next build or dev worker. Everywhere else the file returns without touching anything.
+The hook is a preload, and preloads leak: `NODE_OPTIONS` reaches `next build`, its workers, package managers and every child process. It activates only for a standalone `server.js` (recognized by a marker Next writes into that file) or through `next-runtime-basepath start`, and never in a Next build or dev worker.
+
+The standalone server is recognized as the entry point (`server.js`, or `server`, which Node resolves to it). In any other process the hook only watches module loads: when a module named `server.js` with the marker is loaded, as a wrapper script does, it activates at that moment, before that module runs. A build without the placeholder is then left alone with a warning, since it ran fine without the hook. If `server.js` runs without the hook engaging (a renamed copy loaded by a wrapper) and publishes a config that still contains the placeholder, the hook ends the process on the next module load: that server could only answer under the placeholder. Everywhere else the file does nothing.
 
 ## What is checked at startup
 
@@ -46,6 +48,6 @@ The hook is a preload, and preloads leak: `NODE_OPTIONS` reaches `next build`, i
 - `BASE_PATH` is a value that is safe in JavaScript strings, JSON, regular expressions and URLs,
 - features whose artifacts cannot be rewritten are off (`cacheComponents`, `experimental.sri`),
 - Next is not configured to write rendered pages back into the build directory,
-- after `server.js` ran, its published config no longer contains the placeholder.
+- after `server.js` ran, its published config no longer contains the placeholder, also when the hook did not recognize the server.
 
 Any failure ends the process with exit code 1 and a message that says what to change.

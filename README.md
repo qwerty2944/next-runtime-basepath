@@ -65,6 +65,8 @@ BASE_PATH=/dashboard node --import ./basepath-register.mjs server.js
 
 `BASE_PATH` may be empty or `/` for a root deployment. In development, `BASE_PATH=/dashboard next dev` works as usual.
 
+`server` without the extension works too, and so does a wrapper script that loads `server.js` (`require("./server.js")` or `import("./server.js")`): the hook engages when `server.js` is loaded.
+
 [`examples/docker`](examples/docker) runs one image under three paths behind nginx with `docker compose up`.
 
 ## URLs you write by hand
@@ -193,6 +195,7 @@ The hook refuses to start, with a message, instead of serving something subtly b
 - **`cacheComponents` / Partial Prerendering.** The postponed state is length-prefixed and compressed.
 - **`experimental.sri`.** Integrity hashes are computed from the placeholder build.
 - **`output: "export"`.** There is no server to do the replacement.
+- **A standalone server the hook cannot recognize**, for example a wrapper that loads a renamed copy of `server.js`. Keep the name `server.js`.
 - **`BASE_PATH` with characters outside `[A-Za-z0-9_-/]`.**
 
 Things to know:
