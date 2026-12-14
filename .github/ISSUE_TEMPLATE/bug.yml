@@ -1,0 +1,48 @@
+name: Bug report
+description: Something breaks or a URL is missing the base path
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw and what you expected. Include the URL that was wrong, if any.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: A minimal repository is best. Otherwise the steps, your `next.config` and how you start the server.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: next-runtime-basepath, Next.js and Node.js
+      placeholder: "next-runtime-basepath 0.2.0, next 16.1.0, node 24.11.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: How the server runs
+      options:
+        - output standalone (node --import ./basepath-register.mjs server.js)
+        - next-runtime-basepath start (next start)
+        - next dev
+    validations:
+      required: true
+  - type: dropdown
+    id: bundler
+    attributes:
+      label: Bundler
+      options:
+        - Turbopack
+        - webpack
+  - type: input
+    id: basepath
+    attributes:
+      label: BASE_PATH value
+      placeholder: /dashboard

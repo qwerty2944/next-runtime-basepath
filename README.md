@@ -65,6 +65,8 @@ BASE_PATH=/dashboard node --import ./basepath-register.mjs server.js
 
 `BASE_PATH` may be empty or `/` for a root deployment. In development, `BASE_PATH=/dashboard next dev` works as usual.
 
+[`examples/docker`](examples/docker) runs one image under three paths behind nginx with `docker compose up`.
+
 ## URLs you write by hand
 
 `<Link>`, `useRouter()`, `redirect()` and `next/image` add the base path for you. Next does not touch URLs you assemble yourself, with or without this package:

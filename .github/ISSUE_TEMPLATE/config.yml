@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/qwerty2944/next-runtime-basepath/discussions
+    about: Ask how to set something up, or suggest a feature.

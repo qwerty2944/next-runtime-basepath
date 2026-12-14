@@ -64,6 +64,8 @@ BASE_PATH=/dashboard node --import ./basepath-register.mjs server.js
 
 루트 배포는 `BASE_PATH` 를 비우거나 `/` 로 둡니다. 개발할 때는 `BASE_PATH=/dashboard next dev` 가 평소대로 동작합니다.
 
+[`examples/docker`](examples/docker) 는 이미지 하나를 nginx 뒤 세 경로에 `docker compose up` 으로 띄웁니다.
+
 ## 직접 쓴 URL
 
 `<Link>`, `useRouter()`, `redirect()`, `next/image` 는 basePath 를 알아서 붙입니다. 직접 조립한 URL 은 이 패키지와 상관없이 Next 가 손대지 않습니다.
