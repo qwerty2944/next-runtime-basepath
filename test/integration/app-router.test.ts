@@ -185,6 +185,10 @@ describe.runIf(FIXTURES.includes(fixture))("app router, standalone", () => {
       expect(response.status).toBe(200);
       expect(((await response.json()) as { basePath: string }).basePath).toBe("/a");
       expect((await fetch(`${server.origin}/about`, { redirect: "manual" })).status).toBe(404);
+      // An allowed prefix does not open the rest of the app through dot segments.
+      for (const sneaky of ["/api/info/../../about", "/api/%2e%2e/about", "/api/x/%2E%2E/%2E%2E/about"]) {
+        expect((await rawRequest(server.origin, sneaky)).status, sneaky).toBe(404);
+      }
     } finally {
       await server.stop();
     }

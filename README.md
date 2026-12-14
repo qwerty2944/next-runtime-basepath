@@ -150,7 +150,7 @@ All of them are environment variables read when the server starts.
 | Variable | Meaning |
 |---|---|
 | `BASE_PATH` | The base path. Segments of letters, digits, `-` and `_`: `/app`, `/team/app`. Empty or `/` for the root. Anything else is refused at startup. |
-| `BASE_PATH_UNPREFIXED` | Comma-separated paths that are also accepted without the prefix and forwarded to the app, for probes that cannot know the prefix: `/api/health,/api/internal/*`. |
+| `BASE_PATH_UNPREFIXED` | Comma-separated paths that are also accepted without the prefix and forwarded to the app, for probes that cannot know the prefix: `/api/health,/api/internal/*`. `/x/*` covers `/x` and everything below it. Paths with dot segments (`..`, `%2e%2e`) are never let through. |
 | `NEXT_RUNTIME_BASEPATH_DIST_DIR` | Your `distDir`, if it is not `.next` and you use `next-runtime-basepath start`. |
 | `NEXT_RUNTIME_BASEPATH_QUIET` | Set to silence the startup line. |
 | `NEXT_RUNTIME_BASEPATH=off` | Disable the hook. |

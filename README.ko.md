@@ -143,7 +143,7 @@ RSC 항목이 가장 늦게 드러납니다. React 는 1024자 이상인 문자�
 | 변수 | 뜻 |
 |---|---|
 | `BASE_PATH` | basePath. 영문자 · 숫자 · `-` · `_` 로 된 세그먼트만 허용합니다(`/app`, `/team/app`). 비우거나 `/` 면 루트. 그 밖의 값은 기동을 거부합니다. |
-| `BASE_PATH_UNPREFIXED` | 접두 없이 들어와도 앱으로 넘길 경로 목록(쉼표 구분). 접두를 모르는 probe 용: `/api/health,/api/internal/*` |
+| `BASE_PATH_UNPREFIXED` | 접두 없이 들어와도 앱으로 넘길 경로 목록(쉼표 구분). 접두를 모르는 probe 용: `/api/health,/api/internal/*`. `/x/*` 는 `/x` 자신과 그 아래를 모두 뜻합니다. 점 세그먼트(`..`, `%2e%2e`)가 든 경로는 넘기지 않습니다. |
 | `NEXT_RUNTIME_BASEPATH_DIST_DIR` | `distDir` 이 `.next` 가 아니고 `next-runtime-basepath start` 를 쓸 때 |
 | `NEXT_RUNTIME_BASEPATH_QUIET` | 기동 로그 한 줄을 끔 |
 | `NEXT_RUNTIME_BASEPATH=off` | 훅을 끔 |

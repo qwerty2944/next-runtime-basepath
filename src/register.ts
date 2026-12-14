@@ -23,6 +23,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { rewriteFlight, rewriteHtml } from "./internal/flight.ts";
 import { createStaticAssets, type StaticAssets } from "./internal/static-assets.ts";
 import { createResolver, hasToken, isValidBasePath, normalizeBasePath } from "./internal/token.ts";
+import { createUnprefixedMatcher } from "./internal/unprefixed.ts";
 
 const LOG = "[next-runtime-basepath]";
 const require = createRequire(import.meta.url);
@@ -250,15 +251,10 @@ function activate(context: Context): void {
   });
 
   // Requests that arrive without the prefix but should reach the app anyway (health probes).
-  const unprefixed = (env.BASE_PATH_UNPREFIXED ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-  const isUnprefixed = (pathname: string): boolean =>
-    unprefixed.some((rule) => (rule.endsWith("/*") ? pathname.startsWith(rule.slice(0, -1)) : pathname === rule));
+  const isUnprefixed = createUnprefixedMatcher(env.BASE_PATH_UNPREFIXED);
 
   function intercept(req: IncomingMessage, res: ServerResponse): boolean {
-    if (basePath !== "" && unprefixed.length > 0) {
+    if (basePath !== "" && isUnprefixed) {
       const url = req.url ?? "";
       const pathname = url.split("?")[0] as string;
       if (isUnprefixed(pathname)) {
