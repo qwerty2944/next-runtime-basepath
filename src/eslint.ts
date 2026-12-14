@@ -347,3 +347,8 @@ plugin.configs.recommended = {
 
 export default plugin;
 export { rule as requireBasePath };
+// `require("next-runtime-basepath/eslint")` returns the module object, not the default export.
+// These make it usable as the plugin as well: `require(...).configs.recommended`.
+export const configs: { recommended: Linter.Config } = plugin.configs;
+export const rules: Record<string, Rule.RuleModule> = plugin.rules as Record<string, Rule.RuleModule>;
+export const meta: { name?: string } = plugin.meta as { name?: string };

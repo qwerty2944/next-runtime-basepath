@@ -128,6 +128,8 @@ It reports without a fix where a fix could break the file: in CommonJS files (`.
 
 It reads string literals only. A URL built in a variable or passed in from elsewhere is not followed.
 
+In a CommonJS config, `require("next-runtime-basepath/eslint")` returns the same plugin as the default import.
+
 ## Why not rebuild, or `sed`?
 
 | | Build per path | `sed` over `.next` at startup | next-runtime-basepath |

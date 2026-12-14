@@ -1,6 +1,7 @@
 import { Linter, RuleTester } from "eslint";
 import tsParser from "@typescript-eslint/parser";
 import { describe, it } from "vitest";
+import * as eslintModule from "../../src/eslint.ts";
 import plugin, { requireBasePath } from "../../src/eslint.ts";
 
 RuleTester.describe = describe;
@@ -273,5 +274,11 @@ describe("plugin", () => {
     expect(config.plugins?.["next-runtime-basepath"]).toBe(plugin);
     expect(config.files).toEqual(["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]);
     expect(config.rules).toEqual({ "next-runtime-basepath/require-base-path": "error" });
+  });
+
+  it("the module object works as the plugin too (CommonJS require)", ({ expect }) => {
+    expect(eslintModule.configs.recommended).toBe(plugin.configs.recommended);
+    expect(eslintModule.rules?.["require-base-path"]).toBe(requireBasePath);
+    expect(eslintModule.meta).toBe(plugin.meta);
   });
 });

@@ -121,6 +121,8 @@ export default [
 
 문자열 리터럴만 봅니다. 변수에 담아 조립하거나 다른 곳에서 받아 온 URL 은 따라가지 않습니다.
 
+CommonJS 설정 파일에서는 `require("next-runtime-basepath/eslint")` 가 default import 와 같은 플러그인을 돌려줍니다.
+
 ## 다시 빌드하거나 `sed` 를 쓰는 방식과 비교
 
 | | 경로마다 빌드 | 기동할 때 `.next` 에 `sed` | next-runtime-basepath |
