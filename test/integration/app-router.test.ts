@@ -52,6 +52,8 @@ describe.runIf(FIXTURES.includes(fixture))("app router, standalone", () => {
       const info = (await (await get("/api/info")).json()) as Record<string, string>;
       expect(info.basePath).toBe(basePath);
       expect(info.about).toBe(`${basePath}/about`);
+      // The home page is the bare base path; `<basePath>/` would be redirected.
+      expect(info.home).toBe(basePath || "/");
       expect(await text("/dynamic")).toMatch(new RegExp(`dynamic \\[(<!-- -->)?${basePath}(<!-- -->)?\\]`));
     });
 

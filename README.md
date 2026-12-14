@@ -83,6 +83,8 @@ return new Response(null, { status: 307, headers: { location: withBasePath("/don
 const appPath = stripBasePath(window.location.pathname); // "/dashboard/settings" -> "/settings"
 ```
 
+`withBasePath("/")` is the bare base path (`/dashboard`, or `/` at the root), the URL Next serves the home page under. With `trailingSlash: true` it is `/dashboard/`. In pages prerendered during the build it is `/dashboard/` either way, which Next redirects once.
+
 `process.env.NEXT_PUBLIC_BASE_PATH` is defined for you as well. Treat it as an opaque prefix: `${process.env.NEXT_PUBLIC_BASE_PATH}/x` is fine, `.length` or `=== ""` is not (see [Limitations](#limitations)).
 
 ### Lint rule

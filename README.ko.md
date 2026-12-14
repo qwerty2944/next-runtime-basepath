@@ -80,6 +80,8 @@ await fetch(withBasePath("/api/items"));
 const appPath = stripBasePath(window.location.pathname); // "/dashboard/settings" -> "/settings"
 ```
 
+`withBasePath("/")` 는 basePath 그대로(`/dashboard`, 루트면 `/`)를 돌려줍니다. Next 가 홈 페이지를 내주는 주소입니다. `trailingSlash: true` 면 `/dashboard/` 입니다. 빌드 때 미리 렌더링한 페이지에서는 어느 쪽이든 `/dashboard/` 이고, Next 가 한 번 리다이렉트합니다.
+
 `process.env.NEXT_PUBLIC_BASE_PATH` 도 정의됩니다. 접두 문자열로만 쓰세요. `${process.env.NEXT_PUBLIC_BASE_PATH}/x` 는 괜찮고, `.length` 나 `=== ""` 는 안 됩니다(아래 한계 참고).
 
 ### 검사 규칙

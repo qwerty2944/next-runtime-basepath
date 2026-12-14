@@ -11,8 +11,15 @@
  * value with a literal, and code that uses it should not either: use these helpers.
  */
 const inlined: string = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+/** Next inlines its `trailingSlash` setting under this name into everything it compiles. */
+const trailingSlash = Boolean(process.env.__NEXT_TRAILING_SLASH);
 
 const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:/i;
+/**
+ * The value during the build, before the server replaced it. Written so that neither this file
+ * nor a minified chunk contains the placeholder itself: the hook would treat it as one.
+ */
+const PLACEHOLDER = /^\/__BASE_PATH_[_]$/;
 
 /** The base path the app is served under, `""` at the root. */
 export function getBasePath(): string {
@@ -24,10 +31,20 @@ export function getBasePath(): string {
  *
  * Absolute URLs, protocol-relative URLs, and query- or hash-only strings are returned as they
  * are. An already prefixed path is prefixed again: pass app paths, not browser paths.
+ *
+ * `"/"` becomes the bare base path (`/dashboard`, or `/` at the root), the URL Next serves the
+ * home page under. With `trailingSlash: true` it is `/dashboard/` instead. In pages prerendered
+ * during the build it stays `/dashboard/` (Next redirects it once): the value is still the
+ * placeholder then, and dropping the slash would leave an empty URL at the root.
  */
 export function withBasePath(path: string): string {
   if (ABSOLUTE_URL.test(path) || path.startsWith("//")) return path;
   if (path.startsWith("?") || path.startsWith("#")) return path;
+  if (path === "/" && !trailingSlash) {
+    const home = `${inlined}/`;
+    // Drops the slash after a non-empty base path, without comparing the value with a literal.
+    return PLACEHOLDER.test(inlined) ? home : home.replace(/(.)\/$/, "$1");
+  }
   return path.startsWith("/") ? `${inlined}${path}` : path;
 }
 

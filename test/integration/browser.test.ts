@@ -47,6 +47,8 @@ describe.runIf(FIXTURES.includes(fixture))("app router in a browser", () => {
       await expect.poll(() => testId("stripped").textContent()).toBe("/");
       expect(await testId("pathname").textContent()).toBe("/");
       expect(await testId("base").textContent()).toBe(`[${basePath}]`);
+      // withBasePath("/") in a minified client chunk: the bare base path, "/" at the root.
+      expect(await testId("home").textContent()).toBe(basePath || "/");
       expect(await page.evaluate(() => (document.querySelector('[data-testid="image"]') as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     });
 
