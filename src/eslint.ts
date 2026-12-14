@@ -1,9 +1,10 @@
 /**
  * ESLint plugin: finds root-relative URLs that Next does not prefix with the base path.
  *
- * `<Link>`, `useRouter()`, `redirect()` and `next/image` add the base path on their own. A URL
- * written by hand does not, with this package or with a build-time `basePath`: `fetch("/api")`,
- * `<a href="/x">`, `<img src="/logo.png">`, `location.href = "/login"`, a `Location` header.
+ * `<Link>`, `useRouter()` and `redirect()` add the base path on their own. A URL written by hand
+ * does not, with this package or with a build-time `basePath`: `fetch("/api")`, `<a href="/x">`,
+ * `<img src="/logo.png">`, a string `src` on `next/image` or `next/script`,
+ * `location.href = "/login"`, a `Location` header.
  * The rule reports those and fixes them by wrapping the string in `withBasePath(...)`.
  *
  * Nothing here runs in the app. It only reads the source, so it has no runtime cost.
@@ -23,10 +24,16 @@ interface Options {
   importSource?: string;
 }
 
-/** Attributes of plain HTML elements that take a URL. Components (`<Link>`, `<Image>`) are left alone. */
+/** Attributes of plain HTML elements that take a URL. Components such as `<Link>` are left alone. */
 const URL_ATTRIBUTES = new Set(["href", "src", "action", "formAction", "poster", "data", "srcSet"]);
 /** Attributes whose value is a list, so a fix would have to rewrite each entry: report only. */
 const LIST_ATTRIBUTES = new Set(["srcSet"]);
+
+/**
+ * Components that pass a string `src` through without the base path. A statically imported
+ * image (`src={logo}`) is prefixed by Next and is not a string literal, so it is not reported.
+ */
+const SRC_COMPONENT_SOURCES = new Set(["next/image", "next/legacy/image", "next/script"]);
 
 /** `location.assign("/x")`, `window.open("/x")`: method name → index of the URL argument. */
 const LOCATION_METHODS: Record<string, number> = { assign: 0, replace: 0 };
@@ -51,9 +58,17 @@ function memberName(node: ESTree.Node): string | null {
   return null;
 }
 
-/** `location`, `window.location`, `document.location`, `globalThis.location`. */
+const GLOBAL_OBJECTS = ["window", "document", "globalThis", "self"];
+
+/** `location`, `window.location`, `document.location`, `globalThis.location`, `self.location`. */
 function isLocation(node: ESTree.Node): boolean {
-  return memberName(node) === "location";
+  if (node.type === "Identifier") return node.name === "location";
+  return node.type === "MemberExpression" && memberName(node) === "location" && node.object.type === "Identifier" && GLOBAL_OBJECTS.includes(node.object.name);
+}
+
+/** `<anything>.location`, e.g. `iframe.contentWindow.location`: probably a location, but not certainly. */
+function isOtherLocation(node: ESTree.Node): boolean {
+  return node.type === "MemberExpression" && memberName(node) === "location" && !isLocation(node);
 }
 
 /** `history`, `window.history`. */
@@ -78,6 +93,40 @@ function isAppOrigin(node: ESTree.Node | undefined): boolean {
   if (property !== "url" && property !== "nextUrl") return false;
   const owner = memberName(node.object);
   return owner === "request" || owner === "req";
+}
+
+/**
+ * Whether the receiver of `.set("Location", …)` / `.append(…)` holds HTTP headers: `"yes"` for
+ * `headers`, `responseHeaders`, `res.headers`, `new Headers()` (or a variable initialised with
+ * one of those), `"no"` for URL parameters, `"maybe"` for anything else.
+ */
+function headersLike(receiver: ESTree.Node, at: ESTree.Node, sourceCode?: { getScope(node: ESTree.Node): any }): "yes" | "no" | "maybe" {
+  const classify = (node: ESTree.Node): "yes" | "no" | "maybe" | null => {
+    if (node.type === "NewExpression") {
+      const name = memberName(node.callee);
+      if (name === "Headers") return "yes";
+      if (name === "URLSearchParams" || name === "FormData") return "no";
+      return null;
+    }
+    const name = memberName(node);
+    if (!name) return null;
+    if (/headers$/i.test(name)) return "yes";
+    if (/params$|^query$/i.test(name)) return "no";
+    return null;
+  };
+  const direct = classify(receiver);
+  if (direct) return direct;
+  // `const h = new Headers(); h.set(...)`, `const p = new URLSearchParams(); p.set(...)`
+  if (receiver.type === "Identifier" && sourceCode) {
+    for (let scope = sourceCode.getScope(at); scope; scope = scope.upper) {
+      const variable = scope.set.get(receiver.name);
+      if (!variable) continue;
+      const definition = variable.defs[0];
+      const init = definition?.node?.type === "VariableDeclarator" && definition.node.id.type === "Identifier" ? definition.node.init : null;
+      return (init && classify(init)) || "maybe";
+    }
+  }
+  return "maybe";
 }
 
 const rule: Rule.RuleModule = {
@@ -111,26 +160,27 @@ const rule: Rule.RuleModule = {
     const helper = options.helper ?? "withBasePath";
     const importSource = options.importSource ?? PLUGIN_NAME;
     const sourceCode = context.sourceCode;
+    // An `import` cannot be added to a CommonJS file. The wrap alone is fine when the helper is in scope.
+    const sourceType = (context.languageOptions as { sourceType?: string } | undefined)?.sourceType;
+    const canImport = sourceType !== "commonjs" && sourceType !== "script" && !/\.cjs$/i.test(context.filename ?? "");
+    /** Local names of the default imports of `next/image`, `next/legacy/image`, `next/script`. */
+    const srcComponents = new Set<string>();
 
-    // The import is added by the first fix in the file only, so all fixes apply in one pass.
-    let importPending: boolean | null = null;
-
-    function needsImport(): boolean {
-      if (importPending !== null) return importPending;
-      const program = sourceCode.ast;
-      const bound = program.body.some((statement) => {
-        if (statement.type === "ImportDeclaration") return statement.specifiers.some((s) => s.local.name === helper);
-        if (statement.type === "FunctionDeclaration") return statement.id?.name === helper;
-        if (statement.type === "VariableDeclaration") return statement.declarations.some((d) => d.id.type === "Identifier" && d.id.name === helper);
-        if (statement.type === "ExportNamedDeclaration" && statement.declaration) {
-          const declaration = statement.declaration;
-          if (declaration.type === "FunctionDeclaration") return declaration.id?.name === helper;
-          if (declaration.type === "VariableDeclaration") return declaration.declarations.some((d) => d.id.type === "Identifier" && d.id.name === helper);
-        }
-        return false;
-      });
-      importPending = !bound;
-      return importPending;
+    /**
+     * How the helper can be used at `node`: `"bound"` when the file already declares it at the
+     * top level (an import from anywhere, a function, a variable), `"import"` when nothing in
+     * scope has the name, `"shadowed"` when a local binding (a parameter, an inner variable)
+     * with that name would be called instead.
+     */
+    function helperBinding(node: ESTree.Node): "bound" | "import" | "shadowed" {
+      for (let scope: ReturnType<typeof sourceCode.getScope> | null = sourceCode.getScope(node); scope; scope = scope.upper) {
+        const variable = scope.set.get(helper);
+        if (!variable) continue;
+        // Globals declared in the config have no definitions in the file, but they are bound.
+        if (scope.type === "global" || scope.type === "module" || scope.block.type === "Program") return "bound";
+        return "shadowed";
+      }
+      return "import";
     }
 
     function importFix(fixer: Rule.RuleFixer): Rule.Fix {
@@ -153,7 +203,16 @@ const rule: Rule.RuleModule = {
       return fixer.insertTextBeforeRange([0, 0], `${statement}\n`);
     }
 
-    function report(node: StringNode, wrapAsJsxExpression: boolean, list = false): void {
+    interface ReportOptions {
+      /** A JSX attribute string: the wrap needs braces, and the value is re-quoted from its cooked form. */
+      jsxAttribute?: boolean;
+      /** A list of URLs (`srcSet`): report only. */
+      list?: boolean;
+      /** Not certain enough that this is a URL of the app to rewrite it: report only. */
+      noFix?: boolean;
+    }
+
+    function report(node: StringNode, { jsxAttribute = false, list = false, noFix = false }: ReportOptions = {}): void {
       const text = leadingText(node);
       if (text === null || !isRootPath(text, ignore)) return;
       const data = { path: text.length > 40 ? `${text.slice(0, 37)}...` : text, helper };
@@ -161,25 +220,31 @@ const rule: Rule.RuleModule = {
         context.report({ node, messageId: "missingList", data });
         return;
       }
+      const binding = helperBinding(node);
+      if (noFix || binding === "shadowed" || (binding === "import" && !canImport)) {
+        context.report({ node, messageId: "missing", data });
+        return;
+      }
       context.report({
         node,
         messageId: "missing",
         data,
         fix(fixer) {
-          const original = sourceCode.getText(node);
+          // A JSX attribute is not a JS string: `&amp;` is an entity there and `\` is literal.
+          const original = jsxAttribute ? JSON.stringify(text) : sourceCode.getText(node);
           const wrapped = `${helper}(${original})`;
-          const fixes = [fixer.replaceText(node, wrapAsJsxExpression ? `{${wrapped}}` : wrapped)];
-          if (needsImport()) {
-            importPending = false;
-            fixes.unshift(importFix(fixer));
-          }
+          const fixes = [fixer.replaceText(node, jsxAttribute ? `{${wrapped}}` : wrapped)];
+          // Every fix carries the import. ESLint applies overlapping fixes in later passes, by
+          // which time the import exists, so the file ends up with exactly one. A fix that only
+          // the first report carried would be lost whenever that report is disabled or skipped.
+          if (binding === "import") fixes.unshift(importFix(fixer));
           return fixes;
         },
       });
     }
 
-    function checkArgument(node: ESTree.Node | undefined): void {
-      if (node && (node.type === "Literal" || node.type === "TemplateLiteral")) report(node, false);
+    function checkArgument(node: ESTree.Node | undefined, noFix = false): void {
+      if (node && (node.type === "Literal" || node.type === "TemplateLiteral")) report(node, { noFix });
     }
 
     return {
@@ -190,13 +255,16 @@ const rule: Rule.RuleModule = {
         const method = memberName(callee);
         if (!method) return;
         if (isLocation(callee.object) && method in LOCATION_METHODS) return checkArgument(node.arguments[LOCATION_METHODS[method] as number]);
+        if (isOtherLocation(callee.object) && method in LOCATION_METHODS) return checkArgument(node.arguments[LOCATION_METHODS[method] as number], true);
         if (isHistory(callee.object) && method in HISTORY_METHODS) return checkArgument(node.arguments[HISTORY_METHODS[method] as number]);
         if (method === "open" && memberName(callee.object) === "window") return checkArgument(node.arguments[0]);
         if (method === "sendBeacon" && memberName(callee.object) === "navigator") return checkArgument(node.arguments[0]);
-        // headers.set("Location", "/x")
+        // headers.set("Location", "/x"); not searchParams.set("location", "/x")
         if ((method === "set" || method === "append") && node.arguments.length >= 2) {
           const name = leadingText(node.arguments[0] as ESTree.Node);
-          if (name?.toLowerCase() === "location") checkArgument(node.arguments[1]);
+          if (name?.toLowerCase() !== "location") return;
+          const receiver = headersLike(callee.object, node, sourceCode);
+          if (receiver !== "no") checkArgument(node.arguments[1], receiver === "maybe");
         }
       },
 
@@ -209,10 +277,13 @@ const rule: Rule.RuleModule = {
 
       AssignmentExpression(node) {
         const left = node.left;
-        // location = "/x", window.location = "/x", location.href = "/x", location.pathname = "/x"
-        if (isLocation(left) && left.type === "MemberExpression" && memberName(left.object) !== "location") return checkArgument(node.right);
-        if (left.type === "Identifier" && left.name === "location") return checkArgument(node.right);
-        if (left.type === "MemberExpression" && isLocation(left.object) && ["href", "pathname"].includes(memberName(left) ?? "")) return checkArgument(node.right);
+        // location = "/x", window.location = "/x"; not state.location = "/x"
+        if (isLocation(left)) return checkArgument(node.right);
+        if (left.type !== "MemberExpression" || !["href", "pathname"].includes(memberName(left) ?? "")) return;
+        // location.href = "/x", window.location.pathname = "/x"
+        if (isLocation(left.object)) return checkArgument(node.right);
+        // frame.contentWindow.location.href = "/x": most likely a navigation, but not certainly this app.
+        if (isOtherLocation(left.object)) return checkArgument(node.right, true);
       },
 
       // { headers: { Location: "/x" } }
@@ -227,7 +298,16 @@ const rule: Rule.RuleModule = {
         if (isHeaders) checkArgument(node.value);
       },
 
-      // <a href="/x">, <img src="/x">, <form action="/x">; components such as <Link> are skipped.
+      ImportDeclaration(node) {
+        if (typeof node.source.value !== "string" || !SRC_COMPONENT_SOURCES.has(node.source.value)) return;
+        for (const specifier of node.specifiers) {
+          const isDefault = specifier.type === "ImportDefaultSpecifier" || (specifier.type === "ImportSpecifier" && memberName(specifier.imported as ESTree.Node) === "default");
+          if (isDefault) srcComponents.add(specifier.local.name);
+        }
+      },
+
+      // <a href="/x">, <img src="/x">, <form action="/x">, <Image src="/x"> from next/image;
+      // other components such as <Link> are skipped.
       JSXAttribute(node: ESTree.Node) {
         const attribute = node as unknown as {
           name: { type: string; name: string };
@@ -235,15 +315,15 @@ const rule: Rule.RuleModule = {
           parent: { name: { type: string; name?: string } };
         };
         const element = attribute.parent.name;
-        if (element.type !== "JSXIdentifier" || !element.name || !/^[a-z]/.test(element.name)) return;
-        if (attribute.name.type !== "JSXIdentifier" || !URL_ATTRIBUTES.has(attribute.name.name)) return;
+        if (element.type !== "JSXIdentifier" || !element.name || attribute.name.type !== "JSXIdentifier") return;
+        if (/^[a-z]/.test(element.name) ? !URL_ATTRIBUTES.has(attribute.name.name) : !(srcComponents.has(element.name) && attribute.name.name === "src")) return;
         const value = attribute.value;
         if (!value) return;
         const list = LIST_ATTRIBUTES.has(attribute.name.name);
-        if (value.type === "Literal") return report(value, true, list);
+        if (value.type === "Literal") return report(value, { jsxAttribute: true, list });
         if ((value.type as string) === "JSXExpressionContainer") {
           const expression = (value as unknown as { expression: ESTree.Node }).expression;
-          if (expression.type === "Literal" || expression.type === "TemplateLiteral") report(expression, false, list);
+          if (expression.type === "Literal" || expression.type === "TemplateLiteral") report(expression, { list });
         }
       },
     } as Rule.RuleListener;

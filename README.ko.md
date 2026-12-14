@@ -68,7 +68,7 @@ BASE_PATH=/dashboard node --import ./basepath-register.mjs server.js
 
 ## 직접 쓴 URL
 
-`<Link>`, `useRouter()`, `redirect()`, `next/image` 는 basePath 를 알아서 붙입니다. 직접 조립한 URL 은 이 패키지와 상관없이 Next 가 손대지 않습니다.
+`<Link>`, `useRouter()`, `redirect()` 는 basePath 를 알아서 붙입니다. `next/image` 도 정적으로 import 한 이미지(`src={logo}`)에는 붙입니다. 직접 쓴 URL 은 이 패키지와 상관없이 Next 가 손대지 않습니다. `next/image` · `next/script` 에 문자열로 준 `src`(`<Image src="/logo.png">`)도 여기에 들어가서, basePath 아래에서는 404 가 납니다.
 
 ```tsx
 import { withBasePath, stripBasePath } from "next-runtime-basepath";
@@ -76,6 +76,7 @@ import { withBasePath, stripBasePath } from "next-runtime-basepath";
 window.location.href = withBasePath("/login");
 await fetch(withBasePath("/api/items"));
 <a href={withBasePath("/files/report.pdf")}>보고서</a>
+<Image src={withBasePath("/logo.png")} width={64} height={64} alt="" /> // next/image
 
 const appPath = stripBasePath(window.location.pathname); // "/dashboard/settings" -> "/settings"
 ```
@@ -102,12 +103,15 @@ export default [
 `/` 로 시작하는(`//` 제외) 문자열 · 템플릿 리터럴을 아래 자리에서 찾습니다.
 
 - `fetch()`, `new Request()`, `new EventSource()`, `navigator.sendBeacon()`
-- `location.href = …`, `location = …`, `location.assign()` · `replace()`, `window.open()`, `history.pushState()` · `replaceState()`
+- `location.href = …`, `location = …`, `location.assign()` · `replace()`, `window.open()`, `history.pushState()` · `replaceState()`. `location` 은 전역 객체만 봅니다(`window.location`, `document.location`, `globalThis.location`, `self.location` 포함). 다른 창의 것(`frame.contentWindow.location.href = …`)은 알리기만 하고 고치지 않습니다.
 - `new URL("/x", request.url)`. 기준이 `req.nextUrl` · `location.origin` 일 때만 잡고, 다른 기준은 다른 호스트로 봅니다.
-- `Location` 헤더: `{ headers: { Location: … } }`, `headers.set("Location", …)`
-- 일반 HTML 요소(`<a>`, `<img>`, `<form>`)의 `href`, `src`, `action`, `formAction`, `poster`, `data`. `<Link>` · `<Image>` 같은 컴포넌트는 건너뜁니다. `srcSet` 은 알리기만 하고 고치지 않습니다.
+- `Location` 헤더: `{ headers: { Location: … } }`, `headers.set("Location", …)` · `append()`. 받는 쪽이 헤더로 보일 때(`headers`, `res.headers`, `responseHeaders`, `new Headers()`)만 고칩니다. URL 파라미터(`searchParams.set("location", …)`)는 건너뛰고, 그 밖의 것은 알리기만 합니다.
+- 일반 HTML 요소(`<a>`, `<img>`, `<form>`)의 `href`, `src`, `action`, `formAction`, `poster`, `data`. `srcSet` 은 알리기만 하고 고치지 않습니다.
+- `next/image` · `next/legacy/image` · `next/script` 를 default import 한 컴포넌트의 `src`. 이름을 뭐라고 붙였든 잡습니다. `<Link>` 같은 다른 컴포넌트는 건너뜁니다.
 
-고칠 때는 문자열을 `withBasePath(...)` 로 감싸고 import 를 넣습니다. 파일에 이미 `withBasePath` 가 있으면 그것을 씁니다.
+고칠 때는 문자열을 `withBasePath(...)` 로 감싸고 import 를 넣습니다. 파일 최상위에 이미 `withBasePath` 가 있으면(import, 함수, 변수) 그것을 씁니다. 한 파일에 고칠 곳이 여럿이면 `--fix` 가 첫 회차에 import 를 넣고 다음 회차에 나머지를 감쌉니다. 회차는 ESLint 가 알아서 돌립니다.
+
+고치면 파일이 깨질 수 있는 곳은 알리기만 합니다. CommonJS 파일(`.cjs`, `sourceType: "commonjs"`)은 `import` 를 넣을 수 없어서, 함수가 이미 있을 때만 고칩니다. `withBasePath` 라는 이름의 매개변수나 지역 변수가 함수를 가리는 곳도 고치지 않습니다.
 
 | 옵션 | 뜻 |
 |---|---|

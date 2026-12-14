@@ -69,7 +69,7 @@ BASE_PATH=/dashboard node --import ./basepath-register.mjs server.js
 
 ## URLs you write by hand
 
-`<Link>`, `useRouter()`, `redirect()` and `next/image` add the base path for you. Next does not touch URLs you assemble yourself, with or without this package:
+`<Link>`, `useRouter()` and `redirect()` add the base path for you, and so does `next/image` for a statically imported image (`src={logo}`). Next does not touch URLs you write yourself, with or without this package. That includes a string `src` on `next/image` and `next/script` (`<Image src="/logo.png">`), which would 404 under a base path:
 
 ```tsx
 import { withBasePath, stripBasePath, getBasePath } from "next-runtime-basepath";
@@ -77,6 +77,7 @@ import { withBasePath, stripBasePath, getBasePath } from "next-runtime-basepath"
 window.location.href = withBasePath("/login");
 await fetch(withBasePath("/api/items"));
 <a href={withBasePath("/files/report.pdf")}>Report</a>
+<Image src={withBasePath("/logo.png")} width={64} height={64} alt="" /> // next/image
 export const metadata = { icons: { icon: withBasePath("/icon.png") } };
 return new Response(null, { status: 307, headers: { location: withBasePath("/done") } }); // route handler
 
@@ -105,12 +106,15 @@ export default [
 It reports a string or template literal starting with `/` (not `//`) in these places:
 
 - `fetch()`, `new Request()`, `new EventSource()`, `navigator.sendBeacon()`
-- `location.href = …`, `location = …`, `location.assign()` / `replace()`, `window.open()`, `history.pushState()` / `replaceState()`
+- `location.href = …`, `location = …`, `location.assign()` / `replace()`, `window.open()`, `history.pushState()` / `replaceState()`. `location` is the global one, also as `window.location`, `document.location`, `globalThis.location` or `self.location`; another window's (`frame.contentWindow.location.href = …`) is reported without a fix.
 - `new URL("/x", request.url)`, with `req.nextUrl` or `location.origin` as the base. Any other base is taken to be another host.
-- a `Location` header: `{ headers: { Location: … } }`, `headers.set("Location", …)`
-- `href`, `src`, `action`, `formAction`, `poster`, `data` on plain HTML elements (`<a>`, `<img>`, `<form>`). Components such as `<Link>` and `<Image>` are skipped. `srcSet` is reported without a fix.
+- a `Location` header: `{ headers: { Location: … } }`, `headers.set("Location", …)` / `append()`. The fix is offered when the receiver looks like headers (`headers`, `res.headers`, `responseHeaders`, `new Headers()`); URL parameters (`searchParams.set("location", …)`) are skipped, anything else is reported without a fix.
+- `href`, `src`, `action`, `formAction`, `poster`, `data` on plain HTML elements (`<a>`, `<img>`, `<form>`). `srcSet` is reported without a fix.
+- `src` on the default import of `next/image`, `next/legacy/image` and `next/script`, under any local name. Other components, such as `<Link>`, are skipped.
 
-The fix wraps the string in `withBasePath(...)` and adds the import. If the file already has a `withBasePath` of its own, that one is used.
+The fix wraps the string in `withBasePath(...)` and adds the import. If the file already has a `withBasePath` of its own at the top level (an import, a function, a variable), that one is used. With several fixes in one file, `--fix` adds the import in a first pass and wraps the rest in the next; ESLint runs the passes on its own.
+
+It reports without a fix where a fix could break the file: in CommonJS files (`.cjs`, `sourceType: "commonjs"`), which cannot take an `import`, unless the helper is already in scope; and where a parameter or local variable named `withBasePath` would be called instead of the helper.
 
 | Option | Meaning |
 |---|---|
