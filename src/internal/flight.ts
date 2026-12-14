@@ -82,12 +82,16 @@ function plain(chunk: Buffer, resolve: Resolver): Buffer {
 // ── Flight inlined into prerendered HTML ─────────────────────────────────────────────────────
 //
 // Next embeds the flight stream of a prerendered page into its HTML as a series of
-// `<script>self.__next_f.push([1,"<chunk>"])</script>` tags. The chunks are arbitrary slices of
-// the stream, so one length-prefixed text row can start in one script tag and end in another.
+// `<script>self.__next_f.push([1,"<chunk>"])</script>` tags, or, with
+// `experimental.externalBrowserRuntime`, as `<template data-next-flight="[1,&quot;<chunk>&quot;]">`
+// elements whose attribute holds the same JSON, HTML-escaped. The chunks are arbitrary slices of
+// the stream, so one length-prefixed text row can start in one tag and end in another.
 
 /** `self.__next_f.push([1,"..."])` with a JSON string literal as the chunk. */
 const TEXT_PUSH = /self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g;
 const BINARY_PUSH = /self\.__next_f\.push\(\[3,/;
+/** `<template data-next-flight="...">`; the attribute value contains no `"` (it is escaped). */
+const TEMPLATE = /<template data-next-flight="([^"]*)">/g;
 
 /** `<`, `>`, `&` and the two Unicode line separators. */
 const HTML_UNSAFE = new RegExp(`[<>&${String.fromCharCode(0x2028, 0x2029)}]`, "g");
@@ -97,39 +101,98 @@ function htmlEscapeJsonString(json: string): string {
   return json.replace(HTML_UNSAFE, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
+const ATTRIBUTE_ESCAPES: Record<string, string> = { "&": "&amp;", '"': "&quot;", "'": "&#39;", "<": "&lt;", ">": "&gt;" };
+const ATTRIBUTE_UNESCAPES: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#39;": "'", "&#x27;": "'", "&lt;": "<", "&gt;": ">" };
+
+/** Same escaping Next applies when it writes the payload into the template attribute. */
+function htmlEscapeAttribute(value: string): string {
+  return value.replace(/[&"'<>]/g, (c) => ATTRIBUTE_ESCAPES[c] as string);
+}
+
+/** Undoes `htmlEscapeAttribute`. `undefined` for any other character reference. */
+function htmlUnescapeAttribute(value: string): string | undefined {
+  let ok = true;
+  const text = value.replace(/&[^;&]*;/g, (entity) => {
+    const c = ATTRIBUTE_UNESCAPES[entity];
+    if (c === undefined) ok = false;
+    return c ?? entity;
+  });
+  return ok ? text : undefined;
+}
+
+interface InlinedChunk {
+  start: number;
+  end: number;
+  text: string;
+  /** Writes a text chunk back in the same form. */
+  write: (text: string) => string;
+}
+
+/**
+ * The text chunks inlined into the document, in document order. `undefined` when a chunk is
+ * binary or cannot be read, in which case the document is left to the plain replace.
+ */
+function inlinedChunks(html: string): InlinedChunk[] | undefined {
+  const chunks: InlinedChunk[] = [];
+  if (html.includes("__next_f.push(")) {
+    if (BINARY_PUSH.test(html)) return undefined;
+    for (const push of html.matchAll(TEXT_PUSH)) {
+      let text: unknown;
+      try {
+        text = JSON.parse(push[1] as string);
+      } catch {
+        return undefined;
+      }
+      const start = push.index as number;
+      chunks.push({ start, end: start + push[0].length, text: text as string, write: (chunk) => `self.__next_f.push([1,${htmlEscapeJsonString(JSON.stringify(chunk))}])` });
+    }
+  }
+  if (html.includes("data-next-flight")) {
+    for (const template of html.matchAll(TEMPLATE)) {
+      const json = htmlUnescapeAttribute(template[1] as string);
+      let payload: unknown;
+      try {
+        payload = json === undefined ? undefined : JSON.parse(json);
+      } catch {
+        return undefined;
+      }
+      if (!Array.isArray(payload)) return undefined;
+      // Bootstrap (0) and form state (2) carry no stream data; binary chunks (3) are not handled.
+      if (payload[0] === 3) return undefined;
+      if (payload[0] !== 1) continue;
+      if (typeof payload[1] !== "string") return undefined;
+      const start = template.index as number;
+      chunks.push({ start, end: start + template[0].length, text: payload[1], write: (chunk) => `<template data-next-flight="${htmlEscapeAttribute(JSON.stringify([1, chunk]))}">` });
+    }
+  }
+  return chunks.sort((a, b) => a.start - b.start);
+}
+
 /**
  * Rewrites a prerendered HTML document.
  *
  * In the common case no length-prefixed text row contains the placeholder and the document is
  * rewritten with a plain replace. Otherwise the inlined chunks are joined, rewritten as one
- * flight stream and written back into the first script tag; the others become empty chunks,
- * which the client concatenates to the same stream.
+ * flight stream and written back into the first chunk; the others become empty chunks, which
+ * the client concatenates to the same stream.
  */
 export function rewriteHtml(html: string, resolve: Resolver): string {
-  if (!html.includes("__next_f.push(") || BINARY_PUSH.test(html)) return resolve(html);
+  const chunks = inlinedChunks(html);
+  if (!chunks || chunks.length === 0) return resolve(html);
 
-  const pushes = [...html.matchAll(TEXT_PUSH)];
-  if (pushes.length === 0) return resolve(html);
-
-  let stream = "";
-  try {
-    for (const push of pushes) stream += JSON.parse(push[1] as string) as string;
-  } catch {
-    return resolve(html);
-  }
+  const stream = chunks.map((chunk) => chunk.text).join("");
   if (!hasToken(stream)) return resolve(html);
 
   const { buffer, rewroteTextRow } = rewriteFlight(Buffer.from(stream, "utf8"), resolve);
   if (!rewroteTextRow) return resolve(html);
 
-  const merged = htmlEscapeJsonString(JSON.stringify(buffer.toString("utf8")));
+  const merged = buffer.toString("utf8");
   let out = "";
   let last = 0;
-  pushes.forEach((push, index) => {
-    const start = push.index as number;
-    out += resolve(html.slice(last, start));
-    out += `self.__next_f.push([1,${index === 0 ? merged : '""'}])`;
-    last = start + push[0].length;
+  chunks.forEach((chunk, index) => {
+    out += resolve(html.slice(last, chunk.start));
+    out += chunk.write(index === 0 ? merged : "");
+    last = chunk.end;
   });
   return out + resolve(html.slice(last));
 }

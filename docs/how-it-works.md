@@ -34,7 +34,7 @@ Three textual forms occur:
 
 A flight stream is a sequence of rows. Most are `<id>:<json>\n`. Strings of 1024 characters or more and binary data use `<id>:<tag><hex byte length>,<body>` without a terminator. The hook walks the rows, copies binary bodies untouched, and writes a new length for text rows whose body changed.
 
-Prerendered HTML contains the same stream, cut into chunks and embedded as `self.__next_f.push([1,"..."])` script tags. A long text row can start in one tag and end in the next. When that happens the hook joins the chunks, rewrites the stream, and puts it back into the first tag; the remaining tags become empty chunks. The client concatenates them, so it receives the same stream.
+Prerendered HTML contains the same stream, cut into chunks and embedded as `self.__next_f.push([1,"..."])` script tags, or with `experimental.externalBrowserRuntime` as `<template data-next-flight="...">` elements that hold the same JSON, HTML-escaped. A long text row can start in one tag and end in the next. When that happens the hook joins the chunks, rewrites the stream, and puts it back into the first tag; the remaining tags become empty chunks. The client concatenates them, so it receives the same stream.
 
 ## Staying out of the way
 

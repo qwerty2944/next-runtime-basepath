@@ -118,6 +118,52 @@ describe("rewriteHtml", () => {
     expect(rewriteHtml(html, resolve)).toContain('0:[\\"/team/app/a\\"]');
   });
 
+  describe("experimental.externalBrowserRuntime: <template data-next-flight>", () => {
+    // Next's htmlEscapeAttributeString over JSON.stringify([1, chunk]).
+    const escapeAttribute = (value: string) => value.replace(/[&"'<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "'": "&#39;", "<": "&lt;", ">": "&gt;" })[c] as string);
+    const template = (payload: unknown[]) => `<template data-next-flight="${escapeAttribute(JSON.stringify(payload))}"></template>`;
+    // What the client does: JSON.parse(element.getAttribute("data-next-flight")).
+    const collectTemplates = (html: string) =>
+      [...html.matchAll(/<template data-next-flight="([^"]*)">/g)]
+        .map((m) => JSON.parse((m[1] as string).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")) as unknown[])
+        .filter((payload) => payload[0] === 1)
+        .map((payload) => payload[1] as string)
+        .join("");
+
+    it("fixes a text row that is split across two templates", () => {
+      const text = `<p class="x">${"y".repeat(1200)} <a href="${TOKEN}/docs?a=1&b='2'">docs</a> 한글</p>`;
+      const stream = Buffer.concat([Buffer.from('0:["$1"]\n'), textRow("1", text), Buffer.from(`2:["${TOKEN}/z"]\n`)]).toString("utf8");
+      const cut = stream.indexOf("yyyy") + 600;
+      const html = `<html><body><a href="${TOKEN}/">home</a>${template([0])}${template([1, stream.slice(0, cut)])}<div></div>${template([1, stream.slice(cut)])}</body></html>`;
+
+      for (const [fn, prefix] of [
+        [resolve, "/team/app"],
+        [root, ""],
+      ] as const) {
+        const out = rewriteHtml(html, fn);
+        expect(hasToken(out)).toBe(false);
+        expect(out).toContain(`<a href="${prefix}/">home</a>`);
+        expect(out).toContain(`${template([0])}`);
+        expect(out).toContain("<div></div>");
+        const rows = parse(Buffer.from(collectTemplates(out), "utf8"));
+        expect(rows.map((row) => row.id)).toEqual(["0", "1", "2"]);
+        expect(rows[1]?.body.toString("utf8")).toBe(text.replaceAll(TOKEN, prefix));
+        // Written back with Next's attribute escaping: no raw quote or angle bracket in the value.
+        for (const m of out.matchAll(/data-next-flight="([^"]*)"/g)) expect(m[1]).not.toMatch(/[<>']/);
+      }
+    });
+
+    it("uses a plain replace when no text row carries the placeholder", () => {
+      const html = `${template([0])}${template([1, `0:["${TOKEN}/about"]\n`])}`;
+      expect(rewriteHtml(html, resolve)).toBe(`${template([0])}${template([1, '0:["/team/app/about"]\n'])}`);
+    });
+
+    it("falls back to a plain replace for binary chunks", () => {
+      const html = `${template([3, "AAAA"])}${template([1, `0:["${TOKEN}/a"]\n`])}`;
+      expect(rewriteHtml(html, resolve)).toBe(`${template([3, "AAAA"])}${template([1, '0:["/team/app/a"]\n'])}`);
+    });
+  });
+
   it("handles documents without inlined flight", () => {
     expect(rewriteHtml(`<a href="${TOKEN}/x">`, root)).toBe('<a href="/x">');
   });
