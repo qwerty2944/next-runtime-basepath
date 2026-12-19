@@ -1,6 +1,11 @@
 # next-runtime-basepath
 
-Build a Next.js app once. Serve it under any base path.
+[![npm](https://img.shields.io/npm/v/next-runtime-basepath)](https://www.npmjs.com/package/next-runtime-basepath)
+[![CI](https://github.com/qwerty2944/next-runtime-basepath/actions/workflows/ci.yml/badge.svg)](https://github.com/qwerty2944/next-runtime-basepath/actions/workflows/ci.yml)
+[![node](https://img.shields.io/node/v/next-runtime-basepath)](#compatibility)
+[![license](https://img.shields.io/npm/l/next-runtime-basepath)](LICENSE)
+
+Build a Next.js app once. Serve it under any base path. [한국어](README.ko.md)
 
 ```sh
 docker run -e BASE_PATH=/           my-app   # https://example.com/
@@ -12,11 +17,31 @@ Next.js fixes [`basePath`](https://nextjs.org/docs/app/api-reference/config/next
 
 This package makes the base path a runtime setting. The build contains a placeholder, and a small preload hook replaces it in memory when the server starts.
 
+```dockerfile
+# Before: an image per path, or an entrypoint that rewrites the build output on every start
+ENTRYPOINT ["sh", "-c", "find .next -type f -exec sed -i \"s#/__BASE_PATH__#$BASE_PATH#g\" {} + && exec node server.js"]
+
+# After
+CMD ["node", "--import", "./basepath-register.mjs", "server.js"]
+```
+
 - **One image, any path**, including the root. Change `BASE_PATH`, restart, done.
 - **Nothing is written to disk.** Works with `readOnlyRootFilesystem: true`. No entrypoint script that rewrites `.next` with `sed`.
 - **RSC payloads stay valid.** Length-prefixed rows are rewritten with their length, in `.rsc` files and in the flight data inlined into prerendered HTML.
 - **Next's own `server.js` stays the entry point.** No custom server, no patched Next.js.
 - Works with the App Router and the Pages Router, Turbopack and webpack, `output: "standalone"` and `next start`.
+
+The technique was written for a product that is installed on customers' Kubernetes clusters, behind their reverse proxies, under a path each of them chooses, and it runs in production there. This package is a rewrite of that hook for any Next.js app. Every change is tested on Next.js 15 and 16, with Turbopack and webpack, on the oldest and newest supported Node.js releases (see [Compatibility](#compatibility)).
+
+## Try it
+
+```sh
+git clone https://github.com/qwerty2944/next-runtime-basepath
+cd next-runtime-basepath/examples/docker
+docker compose up --build
+```
+
+One image, three containers, one nginx: http://localhost:8080/, http://localhost:8080/dashboard and http://localhost:8080/team/tools. The containers run with a read-only root filesystem. The app is in [`examples/docker`](examples/docker).
 
 ## Quick start
 
@@ -67,8 +92,6 @@ BASE_PATH=/dashboard node --import ./basepath-register.mjs server.js
 
 `server` without the extension works too, and so does a wrapper script that loads `server.js` (`require("./server.js")` or `import("./server.js")`): the hook engages when `server.js` is loaded.
 
-[`examples/docker`](examples/docker) runs one image under three paths behind nginx with `docker compose up`.
-
 ## URLs you write by hand
 
 `<Link>`, `useRouter()` and `redirect()` add the base path for you, and so does `next/image` for a statically imported image (`src={logo}`). Next does not touch URLs you write yourself, with or without this package. That includes a string `src` on `next/image` and `next/script` (`<Image src="/logo.png">`), which would 404 under a base path:
@@ -105,32 +128,7 @@ export default [
 ];
 ```
 
-It reports a string or template literal starting with `/` (not `//`) in these places:
-
-- `fetch()`, `new Request()`, `new EventSource()`, `navigator.sendBeacon()`
-- `location.href = …`, `location = …`, `location.assign()` / `replace()`, `window.open()`, `history.pushState()` / `replaceState()`. `location` is the global one, also as `window.location`, `document.location`, `globalThis.location` or `self.location`; another window's (`frame.contentWindow.location.href = …`) is reported without a fix.
-- `new URL("/x", request.url)`, with `req.nextUrl` or `location.origin` as the base. Any other base is taken to be another host.
-- a `Location` header: `{ headers: { Location: … } }`, `headers.set("Location", …)` / `append()`. The fix is offered when the receiver looks like headers (`headers`, `res.headers`, `responseHeaders`, `new Headers()`); URL parameters (`searchParams.set("location", …)`) are skipped, anything else is reported without a fix.
-- `href`, `src`, `action`, `formAction`, `poster`, `data` on plain HTML elements (`<a>`, `<img>`, `<form>`). `srcSet` is reported without a fix.
-- `src` on the default import of `next/image`, `next/legacy/image` and `next/script`, under any local name. Other components, such as `<Link>`, are skipped.
-
-The fix wraps the string in `withBasePath(...)` and adds the import. If the file already has a `withBasePath` of its own at the top level (an import, a function, a variable), that one is used. With several fixes in one file, `--fix` adds the import in a first pass and wraps the rest in the next; ESLint runs the passes on its own.
-
-It reports without a fix where a fix could break the file: in CommonJS files (`.cjs`, `sourceType: "commonjs"`), which cannot take an `import`, unless the helper is already in scope; and where a parameter or local variable named `withBasePath` would be called instead of the helper.
-
-| Option | Meaning |
-|---|---|
-| `ignore` | Paths that are not part of the app, e.g. another service on the same host: `["/oauth2"]`. |
-| `helper` | The function to wrap with. Default `withBasePath`. |
-| `importSource` | Where to import it from when the file has no binding for it. Default `next-runtime-basepath`. |
-
-```js
-{ rules: { "next-runtime-basepath/require-base-path": ["error", { ignore: ["/oauth2"], helper: "withBasePath", importSource: "@/lib/base-path" }] } }
-```
-
-It reads string literals only. A URL built in a variable or passed in from elsewhere is not followed.
-
-In a CommonJS config, `require("next-runtime-basepath/eslint")` returns the same plugin as the default import.
+It covers `fetch()`, `location`, `history`, `Location` headers, `href` / `src` on plain HTML elements and a string `src` on `next/image` and `next/script`. The full list, the options and the cases it reports without fixing are in [docs/eslint-rule.md](docs/eslint-rule.md).
 
 ## Why not rebuild, or `sed`?
 
@@ -225,7 +223,9 @@ It only acts inside the build directory, and only in a process that is a product
 | Bundler | Turbopack, webpack |
 | Router | App Router, Pages Router (with i18n) |
 | Server | `output: "standalone"` with ESM and CommonJS `server.js`, `next start` |
-| Node.js | 24 or newer |
+| Node.js | 22.22.3 or newer on 22, 24.11.1 or newer on 24, 26 |
+
+Older Node.js releases either lack [`module.registerHooks`](https://nodejs.org/api/module.html#moduleregisterhooksoptions) (before 22.15) or have a bug in it: with a load hook registered, some `require()` calls return `undefined` and a CommonJS server crashes during startup. That covers 22.15 to 22.22.2, 23, 24.0 to 24.11.0, 25.0 and 25.1. The hook prints a warning on those.
 
 The test suite builds two fixture apps once and starts each under four base paths (root, shorter than the placeholder, same length, longer and nested). It checks every route, every file under `.next/static`, RSC payloads, redirects, `next/image`, the data routes, and drives a headless browser through hydration and client navigation.
 

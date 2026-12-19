@@ -1,0 +1,6 @@
+node_modules
+.next
+Dockerfile
+compose.yaml
+nginx.conf
+README.md

@@ -16,7 +16,7 @@
     "eslint-plugin"
   ],
   "engines": {
-    "node": ">=24"
+    "node": "^22.22.3 || ^24.11.1 || >=25.2.0"
   },
   "bin": {
     "next-runtime-basepath": "dist/cli.mjs"

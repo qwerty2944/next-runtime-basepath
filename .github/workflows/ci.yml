@@ -21,7 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [24, 26]
+        # The oldest supported release of each line, and the newest.
+        node: ["22.22.3", 22, "24.11.1", 24, 26]
         next: ["15", "16"]
         bundler: [turbopack, webpack]
     name: next ${{ matrix.next }} / ${{ matrix.bundler }} / node ${{ matrix.node }}
