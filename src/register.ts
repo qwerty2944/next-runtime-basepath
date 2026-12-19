@@ -26,6 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { rewriteFlight, rewriteHtml } from "./internal/flight.ts";
+import { hasReliableModuleHooks, SUPPORTED_NODE } from "./internal/node-version.ts";
 import { createStaticAssets, type StaticAssets } from "./internal/static-assets.ts";
 import { createResolver, hasToken, isValidBasePath, normalizeBasePath, type Resolver } from "./internal/token.ts";
 import { createUnprefixedMatcher } from "./internal/unprefixed.ts";
@@ -175,7 +176,11 @@ function activate(context: Context): Resolver | undefined {
   }
 
   if (typeof nodeModule.registerHooks !== "function") {
-    fail(`Node.js ${process.versions.node} has no module.registerHooks. Node.js 24 or newer is required.`);
+    fail(`Node.js ${process.versions.node} has no module.registerHooks. Node.js ${SUPPORTED_NODE} is required.`);
+  }
+  if (!hasReliableModuleHooks() && !quiet) {
+    // Not refused: an ESM-only server can get through. A CommonJS one dies right after this line.
+    console.warn(`${LOG} Node.js ${process.versions.node} has a module hooks bug: require() can return undefined while a load hook is registered, and the server then crashes during startup. Use Node.js ${SUPPORTED_NODE}.`);
   }
 
   const basePath = normalizeBasePath(env.BASE_PATH);

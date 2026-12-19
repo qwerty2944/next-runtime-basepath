@@ -1,5 +1,10 @@
 # next-runtime-basepath
 
+[![npm](https://img.shields.io/npm/v/next-runtime-basepath)](https://www.npmjs.com/package/next-runtime-basepath)
+[![CI](https://github.com/qwerty2944/next-runtime-basepath/actions/workflows/ci.yml/badge.svg)](https://github.com/qwerty2944/next-runtime-basepath/actions/workflows/ci.yml)
+[![node](https://img.shields.io/node/v/next-runtime-basepath)](#호환)
+[![license](https://img.shields.io/npm/l/next-runtime-basepath)](LICENSE)
+
 Next.js 앱을 한 번만 빌드하고, 아무 basePath 로나 띄웁니다. [English](README.md)
 
 ```sh
@@ -12,11 +17,31 @@ Next.js 는 [`basePath`](https://nextjs.org/docs/app/api-reference/config/next-c
 
 이 패키지는 basePath 를 실행 시점 설정으로 바꿉니다. 빌드에는 자리표시자를 넣고, 서버가 뜰 때 작은 프리로드 훅이 메모리에서 실제 값으로 바꿉니다.
 
+```dockerfile
+# AS-IS: 경로마다 이미지를 따로 빌드하거나, 뜰 때마다 빌드 산출물을 고쳐 쓰는 엔트리포인트
+ENTRYPOINT ["sh", "-c", "find .next -type f -exec sed -i \"s#/__BASE_PATH__#$BASE_PATH#g\" {} + && exec node server.js"]
+
+# TO-BE
+CMD ["node", "--import", "./basepath-register.mjs", "server.js"]
+```
+
 - **이미지 하나로 모든 경로**: 루트 배포 포함. `BASE_PATH` 만 바꿔 재기동하면 됩니다.
 - **디스크에 쓰지 않습니다**: `readOnlyRootFilesystem: true` 에서 동작합니다. `sed` 로 `.next` 를 고치는 엔트리포인트 스크립트가 필요 없습니다.
 - **RSC 페이로드가 깨지지 않습니다**: 길이가 앞에 붙는 행은 길이까지 다시 씁니다. `.rsc` 파일과 프리렌더 HTML 안에 든 flight 데이터 모두 처리합니다.
 - **Next 의 `server.js` 를 그대로 진입점으로 씁니다**: 커스텀 서버도, Next 패치도 없습니다.
 - App Router · Pages Router, 터보팩 · 웹팩, `output: "standalone"` · `next start` 를 지원합니다.
+
+이 방식은 고객사 쿠버네티스 클러스터에, 고객사 리버스 프록시 뒤에, 고객사가 정한 경로로 설치하는 제품에서 만들어졌고 거기서 운영 중입니다. 이 패키지는 그 훅을 일반 Next.js 앱용으로 새로 쓴 것입니다. 바꿀 때마다 Next.js 15 · 16, 터보팩 · 웹팩, 지원하는 Node.js 의 가장 낮은 버전과 최신 버전에서 테스트합니다([호환](#호환) 참고).
+
+## 바로 돌려 보기
+
+```sh
+git clone https://github.com/qwerty2944/next-runtime-basepath
+cd next-runtime-basepath/examples/docker
+docker compose up --build
+```
+
+이미지 하나를 컨테이너 세 개로 띄우고 nginx 하나가 앞에 섭니다. http://localhost:8080/ , http://localhost:8080/dashboard , http://localhost:8080/team/tools 로 열립니다. 컨테이너는 읽기 전용 루트 파일시스템으로 돕니다. 앱은 [`examples/docker`](examples/docker) 에 있습니다.
 
 ## 빠른 시작
 
@@ -66,8 +91,6 @@ BASE_PATH=/dashboard node --import ./basepath-register.mjs server.js
 
 확장자 없이 `server` 로 띄워도 되고, `server.js` 를 불러오는 래퍼 스크립트(`require("./server.js")`, `import("./server.js")`)로 띄워도 됩니다. 훅은 `server.js` 가 로드되는 순간 붙습니다.
 
-[`examples/docker`](examples/docker) 는 이미지 하나를 nginx 뒤 세 경로에 `docker compose up` 으로 띄웁니다.
-
 ## 직접 쓴 URL
 
 `<Link>`, `useRouter()`, `redirect()` 는 basePath 를 알아서 붙입니다. `next/image` 도 정적으로 import 한 이미지(`src={logo}`)에는 붙입니다. 직접 쓴 URL 은 이 패키지와 상관없이 Next 가 손대지 않습니다. `next/image` · `next/script` 에 문자열로 준 `src`(`<Image src="/logo.png">`)도 여기에 들어가서, basePath 아래에서는 404 가 납니다.
@@ -102,28 +125,7 @@ export default [
 ];
 ```
 
-`/` 로 시작하는(`//` 제외) 문자열 · 템플릿 리터럴을 아래 자리에서 찾습니다.
-
-- `fetch()`, `new Request()`, `new EventSource()`, `navigator.sendBeacon()`
-- `location.href = …`, `location = …`, `location.assign()` · `replace()`, `window.open()`, `history.pushState()` · `replaceState()`. `location` 은 전역 객체만 봅니다(`window.location`, `document.location`, `globalThis.location`, `self.location` 포함). 다른 창의 것(`frame.contentWindow.location.href = …`)은 알리기만 하고 고치지 않습니다.
-- `new URL("/x", request.url)`. 기준이 `req.nextUrl` · `location.origin` 일 때만 잡고, 다른 기준은 다른 호스트로 봅니다.
-- `Location` 헤더: `{ headers: { Location: … } }`, `headers.set("Location", …)` · `append()`. 받는 쪽이 헤더로 보일 때(`headers`, `res.headers`, `responseHeaders`, `new Headers()`)만 고칩니다. URL 파라미터(`searchParams.set("location", …)`)는 건너뛰고, 그 밖의 것은 알리기만 합니다.
-- 일반 HTML 요소(`<a>`, `<img>`, `<form>`)의 `href`, `src`, `action`, `formAction`, `poster`, `data`. `srcSet` 은 알리기만 하고 고치지 않습니다.
-- `next/image` · `next/legacy/image` · `next/script` 를 default import 한 컴포넌트의 `src`. 이름을 뭐라고 붙였든 잡습니다. `<Link>` 같은 다른 컴포넌트는 건너뜁니다.
-
-고칠 때는 문자열을 `withBasePath(...)` 로 감싸고 import 를 넣습니다. 파일 최상위에 이미 `withBasePath` 가 있으면(import, 함수, 변수) 그것을 씁니다. 한 파일에 고칠 곳이 여럿이면 `--fix` 가 첫 회차에 import 를 넣고 다음 회차에 나머지를 감쌉니다. 회차는 ESLint 가 알아서 돌립니다.
-
-고치면 파일이 깨질 수 있는 곳은 알리기만 합니다. CommonJS 파일(`.cjs`, `sourceType: "commonjs"`)은 `import` 를 넣을 수 없어서, 함수가 이미 있을 때만 고칩니다. `withBasePath` 라는 이름의 매개변수나 지역 변수가 함수를 가리는 곳도 고치지 않습니다.
-
-| 옵션 | 뜻 |
-|---|---|
-| `ignore` | 앱 경로가 아닌 것. 예: 같은 호스트의 다른 서비스 `["/oauth2"]` |
-| `helper` | 감쌀 함수 이름. 기본 `withBasePath` |
-| `importSource` | 파일에 함수가 없을 때 가져올 곳. 기본 `next-runtime-basepath` |
-
-문자열 리터럴만 봅니다. 변수에 담아 조립하거나 다른 곳에서 받아 온 URL 은 따라가지 않습니다.
-
-CommonJS 설정 파일에서는 `require("next-runtime-basepath/eslint")` 가 default import 와 같은 플러그인을 돌려줍니다.
+`fetch()`, `location`, `history`, `Location` 헤더, 일반 HTML 요소의 `href` · `src`, `next/image` · `next/script` 에 문자열로 준 `src` 를 봅니다. 전체 목록, 옵션, 알리기만 하고 고치지 않는 경우는 [docs/eslint-rule.md](docs/eslint-rule.md)(영문)에 있습니다.
 
 ## 다시 빌드하거나 `sed` 를 쓰는 방식과 비교
 
@@ -208,7 +210,9 @@ livenessProbe:
 | 번들러 | 터보팩, 웹팩 |
 | 라우터 | App Router, Pages Router(i18n 포함) |
 | 서버 | `output: "standalone"`(ESM · CommonJS `server.js`), `next start` |
-| Node.js | 24 이상 |
+| Node.js | 22 는 22.22.3 이상, 24 는 24.11.1 이상, 26 |
+
+그보다 낮은 Node.js 는 [`module.registerHooks`](https://nodejs.org/api/module.html#moduleregisterhooksoptions) 가 없거나(22.15 미만), 있어도 버그가 있습니다. load 훅이 등록된 상태에서 일부 `require()` 가 `undefined` 를 돌려줘서 CommonJS 서버가 뜨다가 죽습니다. 22.15 ~ 22.22.2, 23, 24.0 ~ 24.11.0, 25.0, 25.1 이 여기에 들어갑니다. 훅은 이 버전에서 경고를 찍습니다.
 
 이 방식은 공개 API 가 아니라 Next 의 빌드 산출물 구조에 기대고 있습니다. Next 새 버전에서 깨질 수 있고, canary 잡은 그걸 일찍 알아채려고 둔 것입니다. 운영에 쓴다면 Next 버전을 고정하고, 빌드한 이미지에 자체 스모크 테스트를 돌리세요.
 

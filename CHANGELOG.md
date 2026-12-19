@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Node.js 22 is supported from 22.22.3. The required version was "24 or newer"; the tested range is now 22.22.3+, 24.11.1+ and 26. On releases with the `module.registerHooks` bug (22.15 to 22.22.2, 23, 24.0 to 24.11.0, 25.0, 25.1) the hook prints a warning that names the cause.
+- `examples/docker` contains its own small app, so `docker compose up --build` runs from a clone.
+- The lint rule reference moved from the README to `docs/eslint-rule.md`.
+
 ## 0.2.1
 
 - The hook also engages for `node --import ./basepath-register.mjs server` (no `.js`) and for wrapper scripts that load `server.js`. A standalone server it cannot recognize now stops with a message instead of serving under the placeholder.
